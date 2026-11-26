@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>网关转发表 · 安全切换与逐跳探针台</title>
+  <link rel="stylesheet" href="styles.css" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' rx='11' fill='%232456e6'/%3E%3Ccircle cx='15' cy='17' r='4' fill='%2393c5fd'/%3E%3Ccircle cx='33' cy='15' r='4' fill='%236ee7b7'/%3E%3Ccircle cx='25' cy='33' r='4' fill='%23c4b5fd'/%3E%3Cpath d='M18.5 18.5 22 30M30 18 27 30M18.5 16.5 29.5 15.5' stroke='white' stroke-width='2' fill='none'/%3E%3C/svg%3E" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <svg width="34" height="34" viewBox="0 0 48 48" aria-hidden="true">
+          <rect x="3" y="3" width="42" height="42" rx="11" fill="rgba(255,255,255,.12)"/>
+          <circle cx="15" cy="17" r="4" fill="#93c5fd"/>
+          <circle cx="33" cy="15" r="4" fill="#6ee7b7"/>
+          <circle cx="25" cy="33" r="4" fill="#c4b5fd"/>
+          <path d="M18.5 18.5 22 30M30 18 27 30M18.5 16.5 29.5 15.5" stroke="rgba(255,255,255,.75)" stroke-width="2"/>
+        </svg>
+        <div>
+          <h1>网关转发表安全切换台</h1>
+          <p class="brand-sub">更新顺序裁决 · 双版本转发内存校验 · 确认丢失后的逐跳表命中探针</p>
+        </div>
+      </div>
+      <div class="engine-state">
+        <span id="apiDot" class="dot dot-warn"></span>
+        <span id="apiText">判定引擎加载中…</span>
+      </div>
+    </div>
+  </header>
+
+  <div class="page">
+    <nav id="scenarioTabs" class="scenario-tabs" aria-label="场景选择"></nav>
+
+    <section class="configbar card-flat">
+      <div class="config-title">
+        <strong id="scenarioTitle">—</strong>
+        <span id="scenarioDesc" class="config-desc"></span>
+      </div>
+      <div class="config-controls">
+        <label class="cap-control" title="双版本期间全部网关双表常驻内存总和的上限">
+          <span>双表全局内存上限</span>
+          <input id="capRange" type="range" min="128" max="4096" step="64" />
+          <span class="cap-number"><input id="capInput" type="number" min="64" step="64" /> MB</span>
+        </label>
+        <button class="btn btn-ghost" data-act="open-json">编辑场景 JSON</button>
+        <button class="btn btn-ghost" data-act="reset-scenario">恢复场景</button>
+      </div>
+    </section>
+
+    <section id="verdict" class="verdict-slot" aria-live="polite"></section>
+
+    <div class="layout-grid">
+      <main class="col-main">
+        <article class="card topo-card">
+          <div class="card-head">
+            <h2>网络拓扑 · 实际转发表状态</h2>
+            <div class="legend">
+              <span><i class="lg lg-old"></i>仅旧表</span>
+              <span><i class="lg lg-new"></i>仅新表</span>
+              <span><i class="lg lg-dual"></i>双版本</span>
+              <span><i class="lg lg-unknown"></i>ACK 丢失/未知</span>
+            </div>
+          </div>
+
+          <div class="topology-wrap">
+            <svg id="topology" viewBox="0 0 960 470" preserveAspectRatio="xMidYMid meet" role="img" aria-label="网关拓扑图"></svg>
+          </div>
+
+          <div id="actualBar" class="actual-bar"></div>
+
+          <div class="probe-panel">
+            <div class="probe-title"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>投递测试包（确认丢失后，用探针看清每一跳实际命中的表）</div>
+            <div class="probe-controls">
+              <label>入口
+                <select id="probeSource"></select>
+              </label>
+              <label>目的 IP
+                <input id="probeDst" list="dstList" placeholder="10.0.0.10" />
+                <datalist id="dstList"></datalist>
+              </label>
+              <label>版本标记
+                <select id="probeTag">
+                  <option value="old">旧平面（untagged / old）</option>
+                  <option value="new">新平面（tag=new）</option>
+                </select>
+              </label>
+              <button id="sendProbeBtn" class="btn btn-primary" data-act="send-probe">投递测试包</button>
+            </div>
+            <div class="quick-row">
+              <span class="quick-label">一键构造实际状态：</span>
+              <button class="chip-btn" data-act="preset" data-preset="all-old">全部旧表</button>
+              <button class="chip-btn" data-act="preset" data-preset="safe-mid">安全中间态</button>
+              <button class="chip-btn chip-btn-danger" data-act="preset" data-preset="danger">危险首翻状态</button>
+              <button class="chip-btn" data-act="preset" data-preset="all-dual">全部双版本</button>
+              <button class="chip-btn" data-act="preset" data-preset="all-new">全部新表</button>
+              <button class="chip-btn" data-act="preset" data-preset="random-mixed">随机混合(故障注入)</button>
+            </div>
+            <div id="traceResult" class="trace-result">
+              <div class="trace-empty">选择入口与目的 IP 后点击「投递测试包」，这里会逐跳显示实际命中的是旧表还是新表。</div>
+            </div>
+          </div>
+        </article>
+      </main>
+
+      <aside class="col-side">
+        <article class="card side-card">
+          <div class="side-tabs" role="tablist">
+            <button class="side-tab" data-act="switch-tab" data-tab="plan">① 切换裁决</button>
+            <button class="side-tab" data-act="switch-tab" data-tab="deploy">② 部署 / 确认</button>
+            <button class="side-tab" data-act="switch-tab" data-tab="tables">转发表</button>
+          </div>
+          <div id="sideContent" class="side-content"></div>
+        </article>
+
+        <article class="card note-card">
+          <h3>判定原则</h3>
+          <ul>
+            <li><b>顺序优先：</b>穷举「每次只切一台」的全部状态，只有存在从全旧到全新的安全路径，才判定可顺序切换。</li>
+            <li><b>安全定义：</b>每个入口 × 每个受监测目的，在该状态下都必须到达 EDGE，不能环路或进入无匹配路由的网关。</li>
+            <li><b>双表兜底：</b>顺序无解时才启用双版本；旧/新两个版本平面分别等价于全旧/全新（均已验证安全）。</li>
+            <li><b>内存硬门槛：</b>双表总占用超过全局上限或任一网关单机容量不足，立即明确拒绝，不下发。</li>
+          </ul>
+        </article>
+      </aside>
+    </div>
+
+    <footer class="footer">
+      <span>零依赖 Node 服务 · JSON API：<code>POST /api/analyze · /api/trace · /api/deploy</code></span>
+      <span><code>npm run selftest</code> 运行 18 项核心断言</span>
+    </footer>
+  </div>
+
+  <div id="jsonModal" class="modal-mask hidden" role="dialog" aria-modal="true" aria-label="场景 JSON 编辑">
+    <div class="modal">
+      <div class="modal-head">
+        <h3>编辑场景 JSON（应用后立即重新裁决）</h3>
+        <button class="modal-x" data-act="close-json" aria-label="关闭">×</button>
+      </div>
+      <textarea id="jsonEditor" class="json-editor" spellcheck="false"></textarea>
+      <div id="jsonError" class="json-error hidden"></div>
+      <div class="modal-foot">
+        <button class="btn btn-ghost" data-act="close-json">取消</button>
+        <button class="btn btn-primary" data-act="apply-json">应用并分析</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="vendor/app-bundle.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
